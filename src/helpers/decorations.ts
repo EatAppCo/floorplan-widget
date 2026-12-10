@@ -100,38 +100,135 @@ export interface LabelStackBox {
   height: number;
 }
 
-/**
- * Tops for below-table label stacks so that neighbouring stacks never cover
- * each other. Stacks are placed top to bottom (then left to right); each keeps
- * its own top unless it would cover a stack already placed, in which case it
- * moves down just below it. Returns the tops in the input order.
- */
-export const separateLabelStacks = (boxes: LabelStackBox[]): number[] => {
-  const order = boxes
-    .map((box, index) => ({ box, index }))
-    .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
-  const placed: LabelStackBox[] = [];
-  const tops: number[] = new Array(boxes.length);
+export interface LabelStackInput {
+  /** The stack placed just under its table (or its badge). */
+  box: LabelStackBox;
+  /** Top edge of the stack's own table, for placing the stack above it. */
+  tableTop: number;
+  tableId: string;
+}
 
-  order.forEach(({ box, index }) => {
-    let top = box.top;
-    let blocker: LabelStackBox | undefined;
-    do {
-      blocker = placed.find(
-        (other) =>
-          box.left < other.left + other.width &&
-          other.left < box.left + box.width &&
-          top < other.top + other.height + LABEL_STACK_GAP &&
-          other.top < top + box.height + LABEL_STACK_GAP
-      );
-      if (blocker) top = blocker.top + blocker.height + LABEL_STACK_GAP;
-    } while (blocker);
+export interface LabelStackTable extends LabelStackBox {
+  id: string;
+}
+
+/**
+ * Overlaps smaller than this are floating-point noise from fractional sizes,
+ * not a collision; without it a stack can keep landing a hair over the same
+ * blocker and never finish moving past it.
+ */
+const OVERLAP_TOLERANCE = 0.01;
+
+const overlaps = (a: LabelStackBox, top: number, b: LabelStackBox) =>
+  a.left < b.left + b.width - OVERLAP_TOLERANCE &&
+  b.left < a.left + a.width - OVERLAP_TOLERANCE &&
+  top < b.top + b.height + LABEL_STACK_GAP - OVERLAP_TOLERANCE &&
+  b.top < top + a.height + LABEL_STACK_GAP - OVERLAP_TOLERANCE;
+
+export interface LabelStackPosition {
+  left: number;
+  top: number;
+}
+
+/**
+ * Best-effort positions for the label stacks under tables: on the canvas and
+ * clear of other stacks and other tables (and so their numbers) whenever the
+ * steps below find such a spot.
+ *
+ * Each stack is first held inside the canvas sideways; a stack wider than the
+ * canvas starts at its left edge and overflows to the right. Stacks are then
+ * placed one by one, top to bottom and left to right, each trying in order:
+ * 1. under its table, moving down past stacks in the way;
+ * 2. above its table, moving up past stacks;
+ * 3. the nearer of further down or further up, moving past tables as well as
+ *    stacks (down wins a tie).
+ * A try fails when it would cover another table or leave the canvas. When all
+ * of them fail, the stack ignores tables and only avoids other stacks; if even
+ * that cannot fit, it stays under its table, moved up to fit the canvas where
+ * it can (a stack taller than the canvas starts at its top and overflows), and
+ * may cover a stack. Placement is greedy: a stack placed earlier keeps its spot even if
+ * it takes the only clear spot a later stack had. Returns the positions in
+ * the input order.
+ */
+export const placeLabelStacks = ({
+  stacks,
+  tables,
+  canvasWidth,
+  canvasHeight,
+}: {
+  stacks: LabelStackInput[];
+  tables: LabelStackTable[];
+  canvasWidth: number;
+  canvasHeight: number;
+}): LabelStackPosition[] => {
+  const held = stacks.map((stack) => ({
+    ...stack,
+    box: {
+      ...stack.box,
+      left: Math.max(
+        0,
+        Math.min(stack.box.left, canvasWidth - stack.box.width)
+      ),
+    },
+  }));
+  const order = held
+    .map((stack, index) => ({ stack, index }))
+    .sort(
+      (a, b) =>
+        a.stack.box.top - b.stack.box.top || a.stack.box.left - b.stack.box.left
+    );
+  const placed: LabelStackBox[] = [];
+  const positions: LabelStackPosition[] = new Array(stacks.length);
+
+  const slide = (
+    box: LabelStackBox,
+    start: number,
+    direction: 1 | -1,
+    blockers: LabelStackBox[],
+    stoppers: LabelStackBox[]
+  ): number | null => {
+    let top = start;
+    // Each step moves strictly past one blocker, so this many steps is enough.
+    for (let step = 0; step <= blockers.length; step += 1) {
+      if (top < 0 || top + box.height > canvasHeight) return null;
+      if (stoppers.some((other) => overlaps(box, top, other))) return null;
+      const blocker = blockers.find((other) => overlaps(box, top, other));
+      if (!blocker) return top;
+      top =
+        direction === 1
+          ? blocker.top + blocker.height + LABEL_STACK_GAP
+          : blocker.top - LABEL_STACK_GAP - box.height;
+    }
+    return null;
+  };
+
+  order.forEach(({ stack, index }) => {
+    const { box } = stack;
+    const others = tables.filter((table) => table.id !== stack.tableId);
+    const below = box.top;
+    const above = stack.tableTop - LABEL_GAP - box.height;
+    const inside = Math.max(0, Math.min(below, canvasHeight - box.height));
+    const everything = [...placed, ...others];
+    const nearest = (): number | null => {
+      const down = slide(box, below, 1, everything, []);
+      const up = slide(box, above, -1, everything, []);
+      if (down === null) return up;
+      if (up === null) return down;
+      return down - below <= above - up ? down : up;
+    };
+    const top =
+      slide(box, below, 1, placed, others) ??
+      slide(box, above, -1, placed, others) ??
+      nearest() ??
+      slide(box, inside, 1, placed, []) ??
+      slide(box, inside, -1, placed, []) ??
+      inside;
 
     placed.push({ ...box, top });
-    tops[index] = top;
+    positions[index] = { left: box.left, top };
   });
 
-  return tops;
+  return positions;
 };
 
 /**
