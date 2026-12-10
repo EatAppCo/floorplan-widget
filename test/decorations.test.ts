@@ -168,6 +168,20 @@ test('ringGlow turns a section hex into a translucent glow colour', () => {
   assert.equal(ringGlow('not-a-colour'), 'rgba(0, 0, 0, 0)');
 });
 
+test('ring geometry follows the renderer: no shape means an ellipse', () => {
+  assert.equal(ringGeometry({ width: 30, height: 30 }).kind, 'ellipse');
+  assert.equal(
+    ringGeometry({ shape: 'square', width: 30, height: 30 }).kind,
+    'rect'
+  );
+});
+
+test('ringColorFor ignores ids that match built-in object keys', () => {
+  for (const id of ['constructor', 'toString', '__proto__']) {
+    assert.equal(ringColorFor(table(id), {}, false), null);
+  }
+});
+
 test("separateLabelStacks leaves stacks that don't touch where they are", () => {
   assert.deepEqual(
     separateLabelStacks([

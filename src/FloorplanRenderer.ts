@@ -17,6 +17,8 @@ import {
 import {
   getDimensionsV2,
   isEmoji,
+  isRectangleShape,
+  ownValue,
   sortTablesByRenderOrder,
 } from './helpers/tables';
 import {
@@ -1233,7 +1235,7 @@ export class FloorplanRenderer {
    * non-interactive, top-anchored so it grows downwards from the table.
    */
   private createTableLabels(table: Table): LabelGroup | null {
-    const texts = formatTableLabels(this.tableLabels[table.id] || []);
+    const texts = formatTableLabels(ownValue(this.tableLabels, table.id) || []);
     if (texts.length === 0) return null;
 
     const pillHeight = 16;
@@ -1360,7 +1362,7 @@ export class FloorplanRenderer {
       );
       const { rotation, type, color, shape } = table;
 
-      const isRectangleShape = shape === 'rectangle' || shape === 'square';
+      const isRectangle = isRectangleShape(shape);
       const isShape = type === 'Shape';
       const isTable = type === 'Table';
       const isEmojiType = isEmoji(table, floorEmojiList);
@@ -1383,12 +1385,12 @@ export class FloorplanRenderer {
         strokeWidth: style.strokeWidth,
         rx: isEmojiType
           ? 0
-          : isRectangleShape
+          : isRectangle
             ? FLOOR_DEFAULT.TABLE_RADIUS
             : Math.abs(width) / 2,
         ry: isEmojiType
           ? 0
-          : isRectangleShape
+          : isRectangle
             ? FLOOR_DEFAULT.TABLE_RADIUS
             : Math.abs(height) / 2,
         strokeUniform: true,
@@ -1406,7 +1408,7 @@ export class FloorplanRenderer {
           lineHeight: 1,
           textAlign: 'center',
         });
-      } else if (isRectangleShape) {
+      } else if (isRectangle) {
         tableObject = new fabric.Rect({
           width,
           height,

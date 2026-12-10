@@ -191,3 +191,27 @@ test('destroy tears everything down once and is safe to repeat', () => {
   assert.equal(renderer.tabsContainerElement, null);
   assert.equal(renderer.canvasContainerElement, null);
 });
+
+test('default render draws tables whose ids match built-in object keys', () => {
+  const errors: Error[] = [];
+  const ids = ['constructor', 'toString', '__proto__'];
+  const { renderer } = buildRenderer({
+    rooms: [
+      room(
+        'r',
+        ids.map((id) => table(id))
+      ),
+    ],
+    onError: (error: Error) => errors.push(error),
+  });
+  const canvas = stubCanvas(renderer);
+  renderer.render();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(
+    canvas.added
+      .filter((object) => object.tableContext)
+      .map((object) => object.tableContext.id)
+      .sort(),
+    [...ids].sort()
+  );
+});

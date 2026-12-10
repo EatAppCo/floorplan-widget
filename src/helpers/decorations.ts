@@ -1,7 +1,7 @@
 import { FLOOR_DEFAULT } from '../config/defaults';
 import { floorEmojiList } from '../config/emojis';
 import { Table, TableShape } from '../types';
-import { isEmoji } from './tables';
+import { isEmoji, isRectangleShape, ownValue } from './tables';
 
 /** Ring stroke width, and how far its outer edge sits outside the table edge. */
 export const RING_STROKE = 8;
@@ -55,7 +55,7 @@ export const ringGeometry = ({
   height: number;
 }): RingGeometry => {
   const centreline = RING_OUTER - RING_STROKE / 2;
-  if (shape === 'circle') {
+  if (!isRectangleShape(shape)) {
     return {
       kind: 'ellipse',
       rx: Math.abs(width) / 2 + centreline,
@@ -78,7 +78,7 @@ export const ringColorFor = (
 ): string | null => {
   if (isBlocked || table.type !== 'Table') return null;
   if (isEmoji(table, floorEmojiList)) return null;
-  return rings[table.id] || null;
+  return ownValue(rings, table.id) || null;
 };
 
 /** Top of the label stack: under the table, or under its badge when lower. */

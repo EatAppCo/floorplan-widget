@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import {
   showNumberBadge,
+  tableInterior,
   tableInsideText,
   tableShapeStyle,
 } from '../src/helpers/tableStyle';
@@ -130,4 +131,18 @@ test('badge rule', () => {
   assert.equal(badge('inside', 'inside', true, false), false);
   assert.equal(badge('inside', 'badge', false, false), true);
   assert.equal(badge('inside', 'badge', false, true), false);
+});
+
+test('a long number tries smaller two-line text before dropping covers', () => {
+  assert.deepEqual(inside('BAR12', 40, 40), {
+    mode: 'inside',
+    lines: [
+      { text: 'BAR12', fontSize: 10, fill: '#34353A' },
+      { text: '2–4', fontSize: 8, fill: '#4A4C50' },
+    ],
+  });
+});
+
+test('a table with no shape is sized like the ellipse the renderer draws', () => {
+  assert.deepEqual(tableInterior(40, 40), tableInterior(40, 40, 'circle'));
 });
