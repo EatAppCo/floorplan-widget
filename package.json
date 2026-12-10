@@ -1,6 +1,6 @@
 {
   "name": "@eatappco/floorplan-widget",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "Floorplan renderer for Widget.",
   "main": "dist/index.js",
   "files": [
