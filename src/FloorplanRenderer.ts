@@ -17,6 +17,8 @@ import {
 import {
   getDimensionsV2,
   isEmoji,
+  isRectangleShape,
+  ownValue,
   sortTablesByRenderOrder,
 } from './helpers/tables';
 import {
@@ -31,7 +33,7 @@ import {
   belowLabelTop,
   formatTableLabels,
   renderLayers,
-  separateLabelStacks,
+  placeLabelStacks,
   RING_STROKE,
   ringColorFor,
   ringGeometry,
@@ -1233,7 +1235,7 @@ export class FloorplanRenderer {
    * non-interactive, top-anchored so it grows downwards from the table.
    */
   private createTableLabels(table: Table): LabelGroup | null {
-    const texts = formatTableLabels(this.tableLabels[table.id] || []);
+    const texts = formatTableLabels(ownValue(this.tableLabels, table.id) || []);
     if (texts.length === 0) return null;
 
     const pillHeight = 16;
@@ -1360,7 +1362,7 @@ export class FloorplanRenderer {
       );
       const { rotation, type, color, shape } = table;
 
-      const isRectangleShape = shape === 'rectangle' || shape === 'square';
+      const isRectangle = isRectangleShape(shape);
       const isShape = type === 'Shape';
       const isTable = type === 'Table';
       const isEmojiType = isEmoji(table, floorEmojiList);
@@ -1383,12 +1385,12 @@ export class FloorplanRenderer {
         strokeWidth: style.strokeWidth,
         rx: isEmojiType
           ? 0
-          : isRectangleShape
+          : isRectangle
             ? FLOOR_DEFAULT.TABLE_RADIUS
             : Math.abs(width) / 2,
         ry: isEmojiType
           ? 0
-          : isRectangleShape
+          : isRectangle
             ? FLOOR_DEFAULT.TABLE_RADIUS
             : Math.abs(height) / 2,
         strokeUniform: true,
@@ -1406,7 +1408,7 @@ export class FloorplanRenderer {
           lineHeight: 1,
           textAlign: 'center',
         });
-      } else if (isRectangleShape) {
+      } else if (isRectangle) {
         tableObject = new fabric.Rect({
           width,
           height,
@@ -1633,25 +1635,52 @@ export class FloorplanRenderer {
         if (color) this.canvas!.add(this.createRing(table, color) as any);
       });
 
-      const belowLabels: Array<[TableGroup, LabelGroup, LabelGroup | null]> =
-        [];
+      const belowLabels: Array<
+        [Table, TableGroup, LabelGroup, LabelGroup | null]
+      > = [];
+      const tableGroups: Array<[Table, TableGroup]> = [];
       tables.forEach((table) => {
         const { tableGroup, labelGroup } = addWithBadge(table);
+        tableGroups.push([table, tableGroup]);
         const labels = this.createTableLabels(table);
-        if (labels) belowLabels.push([tableGroup, labels, labelGroup]);
+        if (labels) belowLabels.push([table, tableGroup, labels, labelGroup]);
       });
 
-      // Place every stack under its table, then push down any that would cover
-      // a neighbour's (tables set edge to edge have overlapping pills).
-      const boxes = belowLabels.map(([tableGroup, labels, badge]) => {
+      // Place every stack under its table, then move any that would cover
+      // another stack or table, or leave the canvas (see placeLabelStacks).
+      const boxes = belowLabels.map(([, tableGroup, labels, badge]) => {
         this.positionLabel(tableGroup, labels, badge);
         labels.setCoords();
         return labels.getBoundingRect(true, true);
       });
-      const tops = separateLabelStacks(boxes);
-      belowLabels.forEach(([, labels], index) => {
-        const shift = tops[index] - boxes[index].top;
-        if (shift) labels.set({ top: (labels.top || 0) + shift }).setCoords();
+      const positions = belowLabels.length
+        ? placeLabelStacks({
+            stacks: belowLabels.map(([table, tableGroup], index) => ({
+              box: boxes[index],
+              tableTop: tableGroup.getBoundingRect(true, true).top,
+              tableId: table.id,
+            })),
+            tables: tableGroups
+              .filter(([table]) => table.type === 'Table')
+              .map(([table, tableGroup]) => ({
+                ...tableGroup.getBoundingRect(true, true),
+                id: table.id,
+              })),
+            canvasWidth: this.canvasSize,
+            canvasHeight: this.canvasSize,
+          })
+        : [];
+      belowLabels.forEach(([, , labels], index) => {
+        const dx = positions[index].left - boxes[index].left;
+        const dy = positions[index].top - boxes[index].top;
+        if (dx || dy) {
+          labels
+            .set({
+              left: (labels.left || 0) + dx,
+              top: (labels.top || 0) + dy,
+            })
+            .setCoords();
+        }
         this.canvas!.add(labels as any);
       });
 

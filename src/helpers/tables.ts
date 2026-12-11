@@ -1,4 +1,4 @@
-import { Table, TableDimensions } from '../types';
+import { Table, TableDimensions, TableShape } from '../types';
 import { SCALE } from '../config';
 
 /**
@@ -130,3 +130,20 @@ export const sortTablesByRenderOrder = (
     return Number(selectedIds.has(a.id)) - Number(selectedIds.has(b.id));
   });
 };
+
+/**
+ * Whether the renderer draws a table as a rectangle. Every other shape,
+ * including a missing one, is drawn as an ellipse.
+ */
+export const isRectangleShape = (shape?: TableShape): boolean =>
+  shape === 'rectangle' || shape === 'square';
+
+/**
+ * A value stored under a table id, ignoring inherited object keys, so ids such
+ * as `constructor` or `__proto__` never pick up built-in properties.
+ */
+export const ownValue = <T>(
+  map: Record<string, T>,
+  id: string
+): T | undefined =>
+  Object.prototype.hasOwnProperty.call(map, id) ? map[id] : undefined;

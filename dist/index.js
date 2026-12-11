@@ -354,6 +354,8 @@ var sortTablesByRenderOrder = (tables, emojiList, selectedTableIds = []) => {
     return Number(selectedIds.has(a.id)) - Number(selectedIds.has(b.id));
   });
 };
+var isRectangleShape = (shape) => shape === "rectangle" || shape === "square";
+var ownValue = (map, id) => Object.prototype.hasOwnProperty.call(map, id) ? map[id] : void 0;
 
 // src/helpers/selection.ts
 var classifyPointerStart = ({
@@ -456,7 +458,7 @@ var ringGeometry = ({
   height
 }) => {
   const centreline = RING_OUTER - RING_STROKE / 2;
-  if (shape === "circle") {
+  if (!isRectangleShape(shape)) {
     return {
       kind: "ellipse",
       rx: Math.abs(width) / 2 + centreline,
@@ -473,30 +475,67 @@ var ringGeometry = ({
 var ringColorFor = (table, rings, isBlocked) => {
   if (isBlocked || table.type !== "Table") return null;
   if (isEmoji(table, floorEmojiList)) return null;
-  return rings[table.id] || null;
+  return ownValue(rings, table.id) || null;
 };
 var belowLabelTop = ({
   tableBottom,
   badgeBottom
 }) => Math.max(tableBottom, badgeBottom != null ? badgeBottom : tableBottom) + LABEL_GAP;
 var LABEL_STACK_GAP = 2;
-var separateLabelStacks = (boxes) => {
-  const order = boxes.map((box, index) => ({ box, index })).sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+var OVERLAP_TOLERANCE = 0.01;
+var overlaps = (a, top, b) => a.left < b.left + b.width - OVERLAP_TOLERANCE && b.left < a.left + a.width - OVERLAP_TOLERANCE && top < b.top + b.height + LABEL_STACK_GAP - OVERLAP_TOLERANCE && b.top < top + a.height + LABEL_STACK_GAP - OVERLAP_TOLERANCE;
+var placeLabelStacks = ({
+  stacks,
+  tables,
+  canvasWidth,
+  canvasHeight
+}) => {
+  const held = stacks.map((stack) => ({
+    ...stack,
+    box: {
+      ...stack.box,
+      left: Math.max(
+        0,
+        Math.min(stack.box.left, canvasWidth - stack.box.width)
+      )
+    }
+  }));
+  const order = held.map((stack, index) => ({ stack, index })).sort(
+    (a, b) => a.stack.box.top - b.stack.box.top || a.stack.box.left - b.stack.box.left
+  );
   const placed = [];
-  const tops = new Array(boxes.length);
-  order.forEach(({ box, index }) => {
-    let top = box.top;
-    let blocker;
-    do {
-      blocker = placed.find(
-        (other) => box.left < other.left + other.width && other.left < box.left + box.width && top < other.top + other.height + LABEL_STACK_GAP && other.top < top + box.height + LABEL_STACK_GAP
-      );
-      if (blocker) top = blocker.top + blocker.height + LABEL_STACK_GAP;
-    } while (blocker);
+  const positions = new Array(stacks.length);
+  const slide = (box, start, direction, blockers, stoppers) => {
+    let top = start;
+    for (let step = 0; step <= blockers.length; step += 1) {
+      if (top < 0 || top + box.height > canvasHeight) return null;
+      if (stoppers.some((other) => overlaps(box, top, other))) return null;
+      const blocker = blockers.find((other) => overlaps(box, top, other));
+      if (!blocker) return top;
+      top = direction === 1 ? blocker.top + blocker.height + LABEL_STACK_GAP : blocker.top - LABEL_STACK_GAP - box.height;
+    }
+    return null;
+  };
+  order.forEach(({ stack, index }) => {
+    var _a, _b, _c, _d, _e;
+    const { box } = stack;
+    const others = tables.filter((table) => table.id !== stack.tableId);
+    const below = box.top;
+    const above = stack.tableTop - LABEL_GAP - box.height;
+    const inside = Math.max(0, Math.min(below, canvasHeight - box.height));
+    const everything = [...placed, ...others];
+    const nearest = () => {
+      const down = slide(box, below, 1, everything, []);
+      const up = slide(box, above, -1, everything, []);
+      if (down === null) return up;
+      if (up === null) return down;
+      return down - below <= above - up ? down : up;
+    };
+    const top = (_e = (_d = (_c = (_b = (_a = slide(box, below, 1, placed, others)) != null ? _a : slide(box, above, -1, placed, others)) != null ? _b : nearest()) != null ? _c : slide(box, inside, 1, placed, [])) != null ? _d : slide(box, inside, -1, placed, [])) != null ? _e : inside;
     placed.push({ ...box, top });
-    tops[index] = top;
+    positions[index] = { left: box.left, top };
   });
-  return tops;
+  return positions;
 };
 var renderLayers = (sorted) => ({
   decor: sorted.filter((table) => table.type === "Shape"),
@@ -534,7 +573,7 @@ var MIN_TEXT = 7;
 var CHAR_WIDTH = 0.6;
 var LINE_HEIGHT = 1.15;
 var tableInterior = (width, height, shape) => {
-  const ratio = shape === "circle" ? 0.7 : 0.8;
+  const ratio = isRectangleShape(shape) ? 0.8 : 0.7;
   return { width: Math.abs(width) * ratio, height: Math.abs(height) * ratio };
 };
 var textWidth = (text, fontSize) => Array.from(text).length * CHAR_WIDTH * fontSize;
@@ -546,14 +585,14 @@ var tableInsideText = (table, { width, height, shape, isSelected, selectedAppear
   const number = table.number;
   const covers = `${table.min_covers}\u2013${table.max_covers}`;
   const base = Math.min(MAX_TEXT, Math.round(Math.min(width, height) * 0.28));
-  if (base >= MIN_TWO_LINE) {
-    const coversSize = Math.max(MIN_TEXT, Math.round(0.8 * base));
-    const fits = textWidth(number, base) <= interior.width && textWidth(covers, coversSize) <= interior.width && LINE_HEIGHT * (base + coversSize) <= interior.height;
+  for (let size = base; size >= MIN_TWO_LINE; size -= 1) {
+    const coversSize = Math.max(MIN_TEXT, Math.round(0.8 * size));
+    const fits = textWidth(number, size) <= interior.width && textWidth(covers, coversSize) <= interior.width && LINE_HEIGHT * (size + coversSize) <= interior.height;
     if (fits) {
       return {
         mode: "inside",
         lines: [
-          { text: number, fontSize: base, fill: numberFill },
+          { text: number, fontSize: size, fill: numberFill },
           { text: covers, fontSize: coversSize, fill: coversFill }
         ]
       };
@@ -1563,7 +1602,7 @@ var FloorplanRenderer = class {
    * non-interactive, top-anchored so it grows downwards from the table.
    */
   createTableLabels(table) {
-    const texts = formatTableLabels(this.tableLabels[table.id] || []);
+    const texts = formatTableLabels(ownValue(this.tableLabels, table.id) || []);
     if (texts.length === 0) return null;
     const pillHeight = 16;
     const gap = 2;
@@ -1671,7 +1710,7 @@ var FloorplanRenderer = class {
         this.canvasSize
       );
       const { rotation, type, color, shape } = table;
-      const isRectangleShape = shape === "rectangle" || shape === "square";
+      const isRectangle = isRectangleShape(shape);
       const isShape = type === "Shape";
       const isTable = type === "Table";
       const isEmojiType = isEmoji(table, floorEmojiList);
@@ -1690,8 +1729,8 @@ var FloorplanRenderer = class {
       const tableObjectOptions = {
         ...CENTER_ORIGIN,
         strokeWidth: style.strokeWidth,
-        rx: isEmojiType ? 0 : isRectangleShape ? FLOOR_DEFAULT.TABLE_RADIUS : Math.abs(width) / 2,
-        ry: isEmojiType ? 0 : isRectangleShape ? FLOOR_DEFAULT.TABLE_RADIUS : Math.abs(height) / 2,
+        rx: isEmojiType ? 0 : isRectangle ? FLOOR_DEFAULT.TABLE_RADIUS : Math.abs(width) / 2,
+        ry: isEmojiType ? 0 : isRectangle ? FLOOR_DEFAULT.TABLE_RADIUS : Math.abs(height) / 2,
         strokeUniform: true,
         stroke: style.stroke,
         fill: style.fill,
@@ -1705,7 +1744,7 @@ var FloorplanRenderer = class {
           lineHeight: 1,
           textAlign: "center"
         });
-      } else if (isRectangleShape) {
+      } else if (isRectangle) {
         tableObject = new import_fabric.fabric.Rect({
           width,
           height,
@@ -1864,20 +1903,40 @@ var FloorplanRenderer = class {
         if (color) this.canvas.add(this.createRing(table, color));
       });
       const belowLabels = [];
+      const tableGroups = [];
       tables.forEach((table) => {
         const { tableGroup, labelGroup } = addWithBadge(table);
+        tableGroups.push([table, tableGroup]);
         const labels = this.createTableLabels(table);
-        if (labels) belowLabels.push([tableGroup, labels, labelGroup]);
+        if (labels) belowLabels.push([table, tableGroup, labels, labelGroup]);
       });
-      const boxes = belowLabels.map(([tableGroup, labels, badge]) => {
+      const boxes = belowLabels.map(([, tableGroup, labels, badge]) => {
         this.positionLabel(tableGroup, labels, badge);
         labels.setCoords();
         return labels.getBoundingRect(true, true);
       });
-      const tops = separateLabelStacks(boxes);
-      belowLabels.forEach(([, labels], index) => {
-        const shift = tops[index] - boxes[index].top;
-        if (shift) labels.set({ top: (labels.top || 0) + shift }).setCoords();
+      const positions = belowLabels.length ? placeLabelStacks({
+        stacks: belowLabels.map(([table, tableGroup], index) => ({
+          box: boxes[index],
+          tableTop: tableGroup.getBoundingRect(true, true).top,
+          tableId: table.id
+        })),
+        tables: tableGroups.filter(([table]) => table.type === "Table").map(([table, tableGroup]) => ({
+          ...tableGroup.getBoundingRect(true, true),
+          id: table.id
+        })),
+        canvasWidth: this.canvasSize,
+        canvasHeight: this.canvasSize
+      }) : [];
+      belowLabels.forEach(([, , labels], index) => {
+        const dx = positions[index].left - boxes[index].left;
+        const dy = positions[index].top - boxes[index].top;
+        if (dx || dy) {
+          labels.set({
+            left: (labels.left || 0) + dx,
+            top: (labels.top || 0) + dy
+          }).setCoords();
+        }
         this.canvas.add(labels);
       });
       this.canvas.renderAll();

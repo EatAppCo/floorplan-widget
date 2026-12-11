@@ -7,6 +7,7 @@ import {
   SELECTED_TABLE_SOLID_TEXT,
 } from '../config/palette';
 import { Table, TableShape } from '../types';
+import { isRectangleShape } from './tables';
 
 export type TableContent = 'badge' | 'inside';
 export type SelectedAppearance = 'tint' | 'solid';
@@ -93,13 +94,13 @@ const MIN_TEXT = 7;
 const CHAR_WIDTH = 0.6;
 const LINE_HEIGHT = 1.15;
 
-/** The box text may occupy: the inscribed area for an ellipse, most of a rect. */
+/** The box text may occupy: most of a rectangle, the inscribed area otherwise. */
 export const tableInterior = (
   width: number,
   height: number,
   shape?: TableShape
 ): { width: number; height: number } => {
-  const ratio = shape === 'circle' ? 0.7 : 0.8;
+  const ratio = isRectangleShape(shape) ? 0.8 : 0.7;
   return { width: Math.abs(width) * ratio, height: Math.abs(height) * ratio };
 };
 
@@ -123,17 +124,18 @@ export const tableInsideText = (
   const covers = `${table.min_covers}–${table.max_covers}`;
   const base = Math.min(MAX_TEXT, Math.round(Math.min(width, height) * 0.28));
 
-  if (base >= MIN_TWO_LINE) {
-    const coversSize = Math.max(MIN_TEXT, Math.round(0.8 * base));
+  // Number and covers together, shrinking both before dropping the covers.
+  for (let size = base; size >= MIN_TWO_LINE; size -= 1) {
+    const coversSize = Math.max(MIN_TEXT, Math.round(0.8 * size));
     const fits =
-      textWidth(number, base) <= interior.width &&
+      textWidth(number, size) <= interior.width &&
       textWidth(covers, coversSize) <= interior.width &&
-      LINE_HEIGHT * (base + coversSize) <= interior.height;
+      LINE_HEIGHT * (size + coversSize) <= interior.height;
     if (fits) {
       return {
         mode: 'inside',
         lines: [
-          { text: number, fontSize: base, fill: numberFill },
+          { text: number, fontSize: size, fill: numberFill },
           { text: covers, fontSize: coversSize, fill: coversFill },
         ],
       };

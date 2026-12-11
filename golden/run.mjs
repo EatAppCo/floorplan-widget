@@ -390,7 +390,28 @@ const expectations = {
   },
   'labels-crowded': (s) => {
     const below = s.layers.filter((l) => l.kind === 'label:below');
-    check(below.length === 3, `below labels ${JSON.stringify(below)}`);
+    check(below.length === 9, `below labels ${JSON.stringify(below)}`);
+    const tables = s.layers.filter((l) => l.kind === 'table');
+    below.forEach((stack) => {
+      check(
+        stack.top >= 0 &&
+          stack.bottom <= s.canvasSize &&
+          stack.left >= 0 &&
+          stack.right <= s.canvasSize,
+        `label stack ${stack.id} leaves the canvas: ${JSON.stringify(stack)}`
+      );
+      tables
+        .filter((table) => table.id !== stack.id)
+        .forEach((table) =>
+          check(
+            stack.right <= table.left ||
+              table.right <= stack.left ||
+              stack.bottom <= table.top ||
+              table.bottom <= stack.top,
+            `label stack ${stack.id} covers table ${table.id}: ${JSON.stringify([stack, table])}`
+          )
+        );
+    });
     below.forEach((a, i) =>
       below
         .slice(i + 1)

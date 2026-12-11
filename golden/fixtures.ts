@@ -62,6 +62,20 @@ export const crowdedTables = [
   t('K1', 0.4, 0.4, { shape: 'circle', size: '2.6x2.6', room_id: 'crowded' }),
   t('K2', 0.46, 0.4, { shape: 'circle', size: '2.6x2.6', room_id: 'crowded' }),
   t('K3', 0.52, 0.4, { shape: 'circle', size: '2.6x2.6', room_id: 'crowded' }),
+  // Near the bottom edge: its pills must not leave the canvas.
+  t('K4', 0.2, 0.95, { size: '2.6x2.6', room_id: 'crowded' }),
+  // Stacked vertically: the upper pills must not cover the lower number.
+  t('K5', 0.8, 0.3, { size: '2.6x2.6', room_id: 'crowded' }),
+  t('K6', 0.8, 0.36, { size: '2.6x2.6', room_id: 'crowded' }),
+  // Two columns by three rows, labels on the middle row only: both sides of
+  // each labelled table are blocked by another table.
+  ...[0.15, 0.25].flatMap((x, column) =>
+    [0.3, 0.4, 0.5].map((y, row) =>
+      t(`G${column}${row}`, x, y, { size: '4x4', room_id: 'crowded' })
+    )
+  ),
+  // Against the left edge: its pill must not start off the canvas.
+  t('KE', 0.03, 0.75, { size: '2.6x2.6', room_id: 'crowded' }),
 ];
 
 // The Claude Design "Table Grouping Floorplan" Courtyard room, for the design review.
@@ -205,6 +219,12 @@ export const stateOptions: Record<string, Record<string, unknown>> = {
       K1: ['Beach view', 'Pool side'],
       K2: ['Beach view'],
       K3: ['Live music', 'Pool side'],
+      K4: ['Garden terrace'],
+      K5: ['Booth', 'Quiet'],
+      K6: ['Window'],
+      G01: ['Terrace'],
+      G11: ['Terrace'],
+      KE: ['Outdoor Terrace'],
     },
   },
   design: {
